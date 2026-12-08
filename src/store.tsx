@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { DB, Perfil, Unidade, Moto, Peca, Cliente, OrdemServico, Pagamento, TipoOS, Evento, MovPeca, Id, StatusMoto } from './types';
-import { CHECKLIST } from './types';
+import type { DB, Perfil, Unidade, Moto, Peca, Cliente, OrdemServico, Pagamento, TipoOS, Evento, MovPeca, Id, StatusMoto, Mecanico, ConfigComissao } from './types';
+import { CHECKLIST, checklistDe } from './types';
+import { calcularComissoes, normalizar } from './comissao';
 import { criarSeed, bancoVazio } from './seed';
 import { agora, cpfValido, hoje, somaDias, soDigitos, uid, ordinal } from './utils';
 import { MODO_ONLINE, api, type PerfilUsuario } from './online';
@@ -87,6 +88,7 @@ export interface NovaOS {
   motoId: Id;
   revisaoId?: Id;
   problema: string;
+  mecanicos?: { id: Id; parte: number }[];
 }
 
 export interface Inicial {
@@ -98,7 +100,7 @@ export interface Inicial {
 export type Sincronia = 'ok' | 'salvando' | 'offline';
 
 function useStoreInterno(inicial?: Inicial) {
-  const [db, setDb] = useState<DB>(() => inicial?.db ?? ler<DB>(CHAVE_DB) ?? criarSeed());
+  const [db, setDb] = useState<DB>(() => normalizar(inicial?.db ?? ler<DB>(CHAVE_DB) ?? criarSeed()));
   const pref = ler<{ perfil: Perfil; unidade: string }>(CHAVE_PREF);
   const [perfilDemo, setPerfil] = useState<Perfil>(pref?.perfil ?? 'admin');
   const perfil: Perfil = inicial ? (inicial.usuario.perfil ?? 'vendedor') : perfilDemo;
@@ -147,7 +149,7 @@ function useStoreInterno(inicial?: Inicial) {
         // Conflito: alguém salvou antes. Reaplica as ações pendentes sobre a versão mais nova.
         const srv = await api.lerEstado();
         versaoRef.current = srv.versao;
-        const base = structuredClone(srv.dados as DB);
+        const base = normalizar(structuredClone(srv.dados as DB));
         const aplicadas: typeof pendentes.current = [];
         for (const fn of pendentes.current) {
           const tentativa = structuredClone(base);
@@ -183,8 +185,9 @@ function useStoreInterno(inicial?: Inicial) {
           const srv = await api.lerEstado();
           if (pendentes.current.length) return;
           versaoRef.current = srv.versao;
-          dbRef.current = srv.dados as DB;
-          setDb(srv.dados as DB);
+          const novo = normalizar(srv.dados as DB);
+          dbRef.current = novo;
+          setDb(novo);
         }
         setSincronia((s) => (s === 'offline' ? 'ok' : s));
       } catch {
@@ -290,7 +293,7 @@ function useStoreInterno(inicial?: Inicial) {
         const m = motoDe(d, id);
         exigir(m.status !== 'vendida', 'Esta moto já foi vendida e não pode mudar de status.');
         exigir(m.status !== 'transferencia', 'A moto está em trânsito. Confirme o recebimento ou cancele a transferência.');
-        exigir(status === 'disponivel' || status === 'reservada' || status === 'manutencao', 'Status inválido.');
+        exigir(status === 'disponivel' || status === 'reservada' || status === 'manutencao' || status === 'montagem', 'Status inválido.');
         m.status = status;
         evento(d, { tipo: 'estoque', texto: `Status alterado: ${m.modelo} (${m.serie})`, unidadeId: m.unidadeId, motoId: m.id });
       }, 'Status da moto atualizado.'),
@@ -359,6 +362,7 @@ function useStoreInterno(inicial?: Inicial) {
           exigir(m.status !== 'vendida', `A moto ${m.serie} já foi vendida.`);
           exigir(m.status !== 'transferencia', `A moto ${m.serie} está em trânsito e não pode ser vendida.`);
           exigir(m.status !== 'manutencao', `A moto ${m.serie} está em manutenção.`);
+          exigir(m.status !== 'montagem', `A moto ${m.serie} ainda não foi montada. Registre a montagem na oficina antes de vender.`);
           exigir(m.unidadeId === v.unidadeId, `A moto ${m.serie} não está nesta unidade.`);
           itens.push({ tipo: 'moto', refId: m.id, descricao: `${m.modelo} ${m.cor} — ${m.serie}`, qtd: 1, valorUnit: m.preco });
         }
@@ -493,8 +497,16 @@ function useStoreInterno(inicial?: Inicial) {
 
     abrirOS: (o: NovaOS) =>
       executar((d) => {
-        exigir(o.clienteId, 'Selecione o cliente.');
-        exigir(o.motoId, 'Selecione a moto do cliente.');
+        const montagem = o.tipo === 'Montagem';
+        if (montagem) {
+          const mo = motoDe(d, o.motoId);
+          exigir(mo.status !== 'vendida', 'Esta moto já foi vendida. Use outro tipo de serviço.');
+          const aberta = d.os.find((x) => x.motoId === mo.id && x.tipo === 'Montagem' && !['Concluída', 'Cancelada'].includes(x.status));
+          exigir(!aberta, `Já existe a OS nº ${aberta?.numero} de montagem para esta moto.`);
+        } else {
+          exigir(o.clienteId, 'Selecione o cliente.');
+          exigir(o.motoId, 'Selecione a moto do cliente.');
+        }
         if (o.revisaoId) {
           const ja = d.os.find((x) => x.revisaoId === o.revisaoId && x.status !== 'Cancelada');
           exigir(!ja, `Já existe a OS nº ${ja?.numero} para esta revisão.`);
@@ -502,12 +514,15 @@ function useStoreInterno(inicial?: Inicial) {
         d.seq.os++;
         const nova: OrdemServico = {
           id: uid(), numero: d.seq.os, tipo: o.tipo, status: 'Aberta', unidadeId: o.unidadeId, clienteId: o.clienteId,
-          motoId: o.motoId, revisaoId: o.revisaoId, abertura: hoje(), problema: o.problema.trim(),
-          checklist: CHECKLIST.map(() => false), obs: '', pecas: [], maoDeObra: o.tipo === 'Revisão Trimestral' ? 80 : 0,
+          motoId: o.motoId, revisaoId: montagem ? undefined : o.revisaoId, abertura: hoje(), problema: o.problema.trim(),
+          checklist: (checklistDe(o.tipo) ?? CHECKLIST).map(() => false), obs: '', pecas: [], maoDeObra: o.tipo === 'Revisão Trimestral' ? 80 : 0,
+          mecanicos: o.mecanicos ?? [],
         };
+        if (montagem) nova.clienteId = '';
         d.os.push(nova);
         const cli = d.clientes.find((c) => c.id === o.clienteId);
-        evento(d, { tipo: 'os', texto: `OS nº ${nova.numero} aberta — ${o.tipo} de ${cli?.nome ?? ''}`, unidadeId: o.unidadeId, motoId: o.motoId, clienteId: o.clienteId });
+        const mo = d.motos.find((x) => x.id === o.motoId);
+        evento(d, { tipo: 'os', texto: `OS nº ${nova.numero} aberta — ${o.tipo} ${montagem ? `de ${mo?.modelo ?? ''} ${mo?.cor ?? ''}` : `de ${cli?.nome ?? ''}`}`, unidadeId: o.unidadeId, motoId: o.motoId, clienteId: montagem ? undefined : o.clienteId });
         return nova;
       }, (o) => `OS nº ${o.numero} aberta.`),
 
@@ -527,8 +542,16 @@ function useStoreInterno(inicial?: Inicial) {
         exigir(i >= 0, 'OS não encontrada.');
         exigir(d.os[i].status !== 'Concluída', 'Esta OS já foi concluída.');
         exigir(d.os[i].status !== 'Cancelada', 'Esta OS foi cancelada.');
-        if (o.tipo === 'Revisão Trimestral') {
-          exigir(o.checklist.every(Boolean), 'Marque todos os itens do checklist da revisão antes de concluir.');
+        if (checklistDe(o.tipo)) {
+          exigir(o.checklist.every(Boolean), `Marque todos os itens do checklist ${o.tipo === 'Montagem' ? 'da montagem' : 'da revisão'} antes de concluir.`);
+        }
+        const mecs = o.mecanicos ?? [];
+        if (d.mecanicos.some((m) => m.ativo)) {
+          exigir(mecs.length > 0, 'Informe quem fez o serviço (mecânico responsável) antes de concluir.');
+        }
+        if (mecs.length) {
+          const soma = mecs.reduce((s, x) => s + x.parte, 0);
+          exigir(Math.abs(soma - 100) < 0.05, `A divisão entre os mecânicos precisa somar 100% (está em ${soma.toFixed(0)}%).`);
         }
         // agrupa quantidades por peça e valida saldo
         const porPeca = new Map<Id, number>();
@@ -548,7 +571,12 @@ function useStoreInterno(inicial?: Inicial) {
           mov(d, { pecaId: pid, unidadeId: o.unidadeId, tipo: 'os', qtd: -q, motivo: `OS nº ${o.numero}` });
         }
         const fim: OrdemServico = { ...o, status: 'Concluída', conclusao: hoje() };
+        fim.comissoes = calcularComissoes(d, fim);
         d.os[i] = fim;
+        if (o.tipo === 'Montagem') {
+          const mo = d.motos.find((x) => x.id === o.motoId);
+          if (mo && mo.status === 'montagem') mo.status = 'disponivel';
+        }
         let proxima: string | undefined;
         if (o.tipo === 'Revisão Trimestral') {
           let r = o.revisaoId ? d.revisoes.find((x) => x.id === o.revisaoId) : undefined;
@@ -569,9 +597,27 @@ function useStoreInterno(inicial?: Inicial) {
           evento(d, { tipo: 'revisao', texto: `${ordinal(ciclo + 1)} agendada automaticamente`, unidadeId: o.unidadeId, motoId: o.motoId, clienteId: o.clienteId });
         }
         const cli = d.clientes.find((c) => c.id === o.clienteId);
-        evento(d, { tipo: 'os', texto: `OS nº ${o.numero} concluída — ${o.tipo} de ${cli?.nome ?? ''}`, unidadeId: o.unidadeId, motoId: o.motoId, clienteId: o.clienteId });
+        const mo = d.motos.find((x) => x.id === o.motoId);
+        evento(d, { tipo: 'os', texto: `OS nº ${o.numero} concluída — ${o.tipo} ${cli ? `de ${cli.nome}` : `de ${mo?.modelo ?? ''} ${mo?.cor ?? ''}`}`, unidadeId: o.unidadeId, motoId: o.motoId, clienteId: o.clienteId || undefined });
         return proxima;
-      }, (p) => (p ? `OS concluída! Peças baixadas e próxima revisão agendada.` : 'OS concluída! Peças baixadas do estoque.')),
+      }, (p) => (p ? `OS concluída! Peças baixadas e próxima revisão agendada.` : 'OS concluída e comissão registrada.')),
+
+    salvarMecanico: (m: Mecanico) =>
+      executar((d) => {
+        exigir(m.nome.trim().length >= 3, 'Informe o nome do mecânico.');
+        exigir(!d.mecanicos.some((x) => x.id !== m.id && x.nome.trim().toLowerCase() === m.nome.trim().toLowerCase()), 'Já existe um mecânico com esse nome.');
+        if (m.regraPropria) for (const r of Object.values(m.regraPropria)) exigir(r.valor >= 0 && (r.modo === 'fixo' || r.valor <= 100), 'Confira os valores da regra de comissão.');
+        const i = d.mecanicos.findIndex((x) => x.id === m.id);
+        const novo = { ...m, nome: m.nome.trim() };
+        if (i >= 0) d.mecanicos[i] = novo;
+        else d.mecanicos.push(novo);
+      }, 'Mecânico salvo.'),
+
+    salvarConfigComissao: (c: ConfigComissao) =>
+      executar((d) => {
+        for (const r of Object.values(c.regra)) exigir(r.valor >= 0 && (r.modo === 'fixo' || r.valor <= 100), 'Confira os valores: porcentagem entre 0 e 100.');
+        d.comissao = c;
+      }, 'Regras de comissão salvas. Valem para os serviços concluídos a partir de agora.'),
 
     cancelarOS: (id: Id) =>
       executar((d) => {

@@ -7,7 +7,7 @@ import type { Moto, StatusMoto } from '../types';
 import { Abas, Botao, Busca, Cabecalho, Campo, Cartao, Entrada, Info2, Lista, Modal, Selecao, SeloMoto, SeloOS, SeloRevisao, Texto, ROTULO_MOTO, cx } from '../ui';
 import { fmtData, fmtDataHora, fmtMoeda, garantiaAte, hoje, normaliza, ordinal, situacaoRevisao, uid } from '../utils';
 
-const STATUS: (StatusMoto | 'todas')[] = ['todas', 'disponivel', 'reservada', 'manutencao', 'transferencia', 'vendida'];
+const STATUS: (StatusMoto | 'todas')[] = ['todas', 'disponivel', 'reservada', 'montagem', 'manutencao', 'transferencia', 'vendida'];
 
 export default function Motos() {
   const { db, pode, unidade } = useStore();
@@ -103,6 +103,12 @@ export function MotoForm({ moto, onFechar }: { moto: Moto; onFechar: () => void 
         {pode('verCusto') && <Campo rotulo="Preço de custo (R$)"><Entrada type="number" min={0} step="0.01" value={m.custo} onChange={(e) => set('custo', Number(e.target.value))} /></Campo>}
         <Campo rotulo="Preço de venda (R$)" obrigatorio><Entrada type="number" min={0} step="0.01" value={m.preco} onChange={(e) => set('preco', Number(e.target.value))} /></Campo>
         <Campo rotulo="Data de entrada"><Entrada type="date" value={m.entrada} onChange={(e) => set('entrada', e.target.value)} /></Campo>
+        {novo && (
+          <label className="flex min-h-11 cursor-pointer items-center gap-3 self-end rounded-lg border border-borda px-3 py-2 text-sm">
+            <input type="checkbox" className="h-5 w-5 accent-[#C8102E]" checked={m.status === 'montagem'} onChange={(e) => set('status', e.target.checked ? 'montagem' : 'disponivel')} />
+            Chegou desmontada (precisa de montagem)
+          </label>
+        )}
         <Campo rotulo="Observações" className="sm:col-span-2"><Texto value={m.obs} onChange={(e) => set('obs', e.target.value)} /></Campo>
       </div>
       {!novo && <p className="mt-3 text-xs text-slate-500">Para mudar a unidade, use uma transferência — assim o histórico fica registrado.</p>}
@@ -133,6 +139,7 @@ export function FichaMoto({ id }: { id: string }) {
         {pode('transferir') && podeMudar && m.status !== 'manutencao' && <Botao variante="secundario" icone={<ArrowLeftRight size={16} />} onClick={() => abrir({ tipo: 'transferencia', item: 'moto', motoId: m.id })}>Transferir</Botao>}
         {pode('vender') && m.status === 'disponivel' && <Botao icone={<ShoppingCart size={16} />} onClick={() => ir('vendas', `moto:${m.id}`)}>Vender esta moto</Botao>}
         {pode('oficina') && m.status === 'vendida' && c && <Botao icone={<Wrench size={16} />} onClick={() => abrir({ tipo: 'novaOS', clienteId: c.id, motoId: m.id })}>Abrir OS</Botao>}
+        {pode('oficina') && m.status === 'montagem' && <Botao icone={<Wrench size={16} />} onClick={() => abrir({ tipo: 'novaOS', tipoOS: 'Montagem', motoId: m.id })}>Registrar montagem</Botao>}
       </>}>
       <div className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-4">
         <SeloMoto s={m.status} />
@@ -154,7 +161,7 @@ export function FichaMoto({ id }: { id: string }) {
       {podeMudar && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium text-slate-600">Mudar status:</span>
-          {(['disponivel', 'reservada', 'manutencao'] as StatusMoto[]).map((s) => (
+          {(['disponivel', 'reservada', 'manutencao', 'montagem'] as StatusMoto[]).map((s) => (
             <button key={s} onClick={() => acoes.alterarStatusMoto(m.id, s)} disabled={m.status === s}
               className={cx('h-9 rounded-lg border px-3 text-sm font-medium', m.status === s ? 'border-grafite bg-grafite text-white' : 'border-borda bg-white hover:bg-slate-50')}>
               {ROTULO_MOTO[s]}

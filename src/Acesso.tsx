@@ -3,6 +3,7 @@ import { LogOut, RotateCcw } from 'lucide-react';
 import { auth, api, sessaoAtual, type PerfilUsuario } from './online';
 import { StoreProvider, type Inicial } from './store';
 import { criarSeed, bancoVazio } from './seed';
+import { normalizar } from './comissao';
 import type { DB } from './types';
 import App, { Logo } from './App';
 import { Botao, Campo, Entrada, cx } from './ui';
@@ -26,7 +27,7 @@ export default function Acesso() {
       const e = await api.lerEstado();
       const vazio = !e || !(e.dados as DB).unidades;
       if (vazio) return setTela(p.perfil === 'admin' ? 'configurar' : 'aguardandoConfig');
-      setInicial({ db: e.dados as DB, versao: e.versao, usuario: p });
+      setInicial({ db: normalizar(e.dados as DB), versao: e.versao, usuario: p });
       setTela('pronto');
     } catch (x) {
       if (!sessaoAtual()) return setTela('entrar');

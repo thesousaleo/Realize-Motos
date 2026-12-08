@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  LayoutDashboard, ShoppingCart, Bike, Package, Users, CalendarClock, Wrench, Store, Menu, X, RotateCcw, ShieldCheck, MapPin, LogOut, UserCog, Cloud, CloudOff, RefreshCw, FileText,
+  LayoutDashboard, ShoppingCart, Bike, Package, Users, CalendarClock, Wrench, Store, Menu, X, RotateCcw, ShieldCheck, MapPin, LogOut, UserCog, Cloud, CloudOff, RefreshCw, FileText, HardHat,
 } from 'lucide-react';
 import { useStore, NOMES_PERFIL, type Acao } from './store';
 import { NavCtx, type ModalGlobal, type Rota } from './nav';
@@ -17,6 +17,7 @@ import Oficina, { EditorOS, NovaOSForm, Comprovante } from './pages/Oficina';
 import Unidades, { NovaTransferenciaForm } from './pages/Unidades';
 import Usuarios from './pages/Usuarios';
 import Documentos from './pages/Documentos';
+import Equipe from './pages/Equipe';
 import { PdfPronto } from './pdf/PdfPronto';
 import { MODO_ONLINE } from './online';
 
@@ -28,6 +29,7 @@ const MENU: { id: Rota; rotulo: string; icone: typeof Bike; exige?: Acao }[] = [
   { id: 'clientes', rotulo: 'Clientes', icone: Users },
   { id: 'revisoes', rotulo: 'Revisões', icone: CalendarClock },
   { id: 'oficina', rotulo: 'Oficina (OS)', icone: Wrench, exige: 'oficina' },
+  { id: 'equipe', rotulo: 'Equipe e comissões', icone: HardHat, exige: 'oficina' },
   { id: 'unidades', rotulo: 'Unidades e Transferências', icone: Store, exige: 'verUnidades' },
   { id: 'documentos', rotulo: 'Documentos (PDF)', icone: FileText },
   ...(MODO_ONLINE ? [{ id: 'usuarios' as Rota, rotulo: 'Usuários', icone: UserCog, exige: 'gerirUnidades' as Acao }] : []),
@@ -88,7 +90,7 @@ export default function App({ onSair }: { onSair?: () => void }) {
 
   const atrasadas = db.revisoes.filter((r) => situacaoRevisao(r) === 'atrasada' && (unidade === 'todas' || r.unidadeId === unidade)).length;
 
-  const Pagina = { painel: Painel, vendas: Vendas, motos: Motos, pecas: Pecas, clientes: Clientes, revisoes: Revisoes, oficina: Oficina, unidades: Unidades, usuarios: Usuarios, documentos: Documentos }[permitido ? rota : 'painel'];
+  const Pagina = { painel: Painel, vendas: Vendas, motos: Motos, pecas: Pecas, clientes: Clientes, revisoes: Revisoes, oficina: Oficina, unidades: Unidades, usuarios: Usuarios, documentos: Documentos, equipe: Equipe }[permitido ? rota : 'painel'];
 
   const menu = (
     <nav className="flex flex-1 flex-col gap-1 px-3">

@@ -136,9 +136,9 @@ export const Selo = ({ tom = 'cinza', children }: { tom?: Tom; children: ReactNo
 );
 
 export const ROTULO_MOTO: Record<StatusMoto, string> = {
-  disponivel: 'Disponível', reservada: 'Reservada', vendida: 'Vendida', manutencao: 'Em Manutenção', transferencia: 'Em Transferência',
+  disponivel: 'Disponível', reservada: 'Reservada', vendida: 'Vendida', manutencao: 'Em Manutenção', transferencia: 'Em Transferência', montagem: 'Aguardando Montagem',
 };
-const TOM_MOTO: Record<StatusMoto, Tom> = { disponivel: 'verde', reservada: 'azul', vendida: 'escuro', manutencao: 'cinza', transferencia: 'ambar' };
+const TOM_MOTO: Record<StatusMoto, Tom> = { disponivel: 'verde', reservada: 'azul', vendida: 'escuro', manutencao: 'cinza', transferencia: 'ambar', montagem: 'marca' };
 export const SeloMoto = ({ s }: { s: StatusMoto }) => <Selo tom={TOM_MOTO[s]}>{ROTULO_MOTO[s]}</Selo>;
 
 export const ROTULO_REV: Record<SituacaoRevisao, string> = { atrasada: 'Atrasada', vencendo: 'Vencendo em breve', emdia: 'Em dia', concluida: 'Concluída' };

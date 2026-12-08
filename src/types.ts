@@ -12,7 +12,7 @@ export interface Unidade {
   ativa: boolean;
 }
 
-export type StatusMoto = 'disponivel' | 'reservada' | 'vendida' | 'manutencao' | 'transferencia';
+export type StatusMoto = 'disponivel' | 'reservada' | 'vendida' | 'manutencao' | 'transferencia' | 'montagem';
 
 export interface Moto {
   id: Id;
@@ -112,7 +112,7 @@ export interface Revisao {
   ultimoContato?: string;
 }
 
-export const TIPOS_OS = ['Revisão Trimestral', 'Manutenção Corretiva', 'Garantia', 'Instalação de Acessório'] as const;
+export const TIPOS_OS = ['Montagem', 'Revisão Trimestral', 'Manutenção Corretiva', 'Garantia', 'Instalação de Acessório'] as const;
 export type TipoOS = (typeof TIPOS_OS)[number];
 export const STATUS_OS = ['Aberta', 'Em Andamento', 'Aguardando Peça', 'Concluída', 'Cancelada'] as const;
 export type StatusOS = (typeof STATUS_OS)[number];
@@ -125,6 +125,36 @@ export const CHECKLIST = [
   'Farol, lanternas, setas e buzina',
   'Aperto geral de parafusos, guidão e suspensão',
 ];
+
+export const CHECKLIST_MONTAGEM = [
+  'Guidão, banco, rodas e para-lamas instalados',
+  'Parte elétrica conectada e controladora testada',
+  'Freios montados e regulados',
+  'Pneus calibrados e rodas alinhadas',
+  'Bateria carregada e carregador testado',
+  'Luzes, buzina e teste de rodagem',
+];
+
+/** Lista de verificação de cada tipo de serviço (ou null quando não há). */
+export const checklistDe = (tipo: string) => (tipo === 'Revisão Trimestral' ? CHECKLIST : tipo === 'Montagem' ? CHECKLIST_MONTAGEM : null);
+
+/* ---------- Equipe e comissões ---------- */
+export type ModoComissao = 'fixo' | 'percMaoObra' | 'percTotal';
+export type RegraComissao = Record<TipoOS, { modo: ModoComissao; valor: number }>;
+
+export interface Mecanico {
+  id: Id;
+  nome: string;
+  unidadeId: Id;
+  ativo: boolean;
+  regraPropria?: RegraComissao; // se vazio, usa a regra geral
+}
+
+export interface ConfigComissao {
+  regra: RegraComissao;
+  divisao: 'igual' | 'manual'; // como dividir quando mais de um mecânico faz o serviço
+  periodo: 'semanal' | 'quinzenal' | 'mensal'; // período padrão do fechamento
+}
 
 export interface ItemOS {
   pecaId: Id;
@@ -148,6 +178,8 @@ export interface OrdemServico {
   obs: string;
   pecas: ItemOS[];
   maoDeObra: number;
+  mecanicos?: { id: Id; parte: number }[]; // parte em % (soma 100)
+  comissoes?: { mecanicoId: Id; valor: number }[]; // calculadas e congeladas ao concluir
 }
 
 export interface Transferencia {
@@ -188,5 +220,7 @@ export interface DB {
   os: OrdemServico[];
   transferencias: Transferencia[];
   eventos: Evento[];
+  mecanicos: Mecanico[];
+  comissao: ConfigComissao;
   seq: { venda: number; os: number };
 }

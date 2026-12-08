@@ -5,13 +5,13 @@ import type { DocSpec } from './pdf/motor';
 import { useConsultas, useStore } from './store';
 import { fmtData, linkWhatsApp } from './utils';
 
-export type Rota = 'painel' | 'vendas' | 'motos' | 'pecas' | 'clientes' | 'revisoes' | 'oficina' | 'unidades' | 'usuarios' | 'documentos';
+export type Rota = 'painel' | 'vendas' | 'motos' | 'pecas' | 'clientes' | 'revisoes' | 'oficina' | 'unidades' | 'usuarios' | 'documentos' | 'equipe';
 
 export type ModalGlobal =
   | { tipo: 'moto'; id: Id }
   | { tipo: 'cliente'; id: Id; aba?: string }
   | { tipo: 'os'; id: Id }
-  | { tipo: 'novaOS'; revisaoId?: Id; clienteId?: Id; motoId?: Id }
+  | { tipo: 'novaOS'; revisaoId?: Id; clienteId?: Id; motoId?: Id; tipoOS?: import('./types').TipoOS }
   | { tipo: 'comprovante'; osId: Id }
   | { tipo: 'transferencia'; item?: 'moto' | 'peca'; motoId?: Id; pecaId?: Id }
   | { tipo: 'pdf'; montar: (c: Ctx) => DocSpec };

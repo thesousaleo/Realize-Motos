@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { User, Bike, ShieldCheck, Receipt, Wrench, CalendarClock, TrendingUp, Package, ClipboardList, Users, ArrowLeftRight, FileText, ListChecks, ChevronRight } from 'lucide-react';
+import { User, Bike, ShieldCheck, Receipt, Wrench, CalendarClock, TrendingUp, Package, ClipboardList, Users, ArrowLeftRight, FileText, ListChecks, ChevronRight, HardHat, Wallet } from 'lucide-react';
+import type { Acao } from '../store';
 import { useStore } from '../store';
 import { useNav } from '../nav';
 import { Botao, Busca, Cabecalho, Campo, Entrada, Modal, Selecao, cx } from '../ui';
@@ -16,8 +17,8 @@ interface Modelo {
   icone: typeof User;
   grupo: 'fichas' | 'comprovantes' | 'relatorios';
   alvo?: Alvo;
-  filtros?: ('unidade' | 'periodo' | 'situacoes' | 'statusMoto' | 'statusOS')[];
-  exige?: 'vender';
+  filtros?: ('unidade' | 'periodo' | 'situacoes' | 'statusMoto' | 'statusOS' | 'mecanico')[];
+  exige?: Acao;
   montar: (c: Ctx, id: string, f: Filtros) => DocSpec;
 }
 
@@ -34,6 +35,8 @@ export const MODELOS: Modelo[] = [
   { id: 'rel-pecas', grupo: 'relatorios', titulo: 'Estoque de peças', desc: 'Saldo de cada peça em cada unidade.', icone: Package, filtros: ['unidade'], montar: (c, _, f) => D.relEstoquePecas(c, f) },
   { id: 'rel-reposicao', grupo: 'relatorios', titulo: 'Lista de reposição', desc: 'O que comprar ou transferir, com caixa para marcar.', icone: ListChecks, filtros: ['unidade'], montar: (c, _, f) => D.relEstoquePecas(c, { ...f, soAlerta: true }) },
   { id: 'rel-os', grupo: 'relatorios', titulo: 'Oficina', desc: 'Ordens de serviço, faturamento e peças usadas.', icone: ClipboardList, filtros: ['unidade', 'periodo', 'statusOS'], montar: (c, _, f) => D.relOS(c, f) },
+  { id: 'rel-producao', grupo: 'relatorios', titulo: 'Produção da oficina', desc: 'Dia a dia: serviço, moto, modelo, o que foi feito e quem fez.', icone: HardHat, filtros: ['unidade', 'periodo', 'mecanico'], exige: 'oficina', montar: (c, _, f) => D.relProducao(c, f) },
+  { id: 'rel-comissao', grupo: 'relatorios', titulo: 'Fechamento de comissão', desc: 'Total de cada mecânico no período, com assinatura.', icone: Wallet, filtros: ['unidade', 'periodo', 'mecanico'], exige: 'ajustarEstoque', montar: (c, _, f) => D.fechamentoComissao(c, f) },
   { id: 'rel-clientes', grupo: 'relatorios', titulo: 'Clientes', desc: 'Cadastro completo com próxima revisão.', icone: Users, filtros: ['unidade'], montar: (c, _, f) => D.relClientes(c, f) },
   { id: 'rel-transf', grupo: 'relatorios', titulo: 'Transferências', desc: 'Motos e peças movimentadas entre unidades.', icone: ArrowLeftRight, filtros: ['unidade', 'periodo'], montar: (c, _, f) => D.relTransferencias(c, f) },
 ];
@@ -108,6 +111,7 @@ function Configurar({ modelo, onFechar }: { modelo: Modelo; onFechar: () => void
   const [sits, setSits] = useState<SituacaoRevisao[]>(['atrasada', 'vencendo']);
   const [stMoto, setStMoto] = useState('estoque');
   const [stOS, setStOS] = useState('todas');
+  const [mec, setMec] = useState('todos');
   const fs = modelo.filtros ?? [];
 
   const opcoes = useMemo(() => {
@@ -126,7 +130,7 @@ function Configurar({ modelo, onFechar }: { modelo: Modelo; onFechar: () => void
   }, [db, busca, modelo.alvo]);
 
   const gerar = (id = alvoId) => {
-    const f: Filtros = { unidade: un, de, ate, situacoes: sits, status: modelo.id === 'rel-os' ? stOS : stMoto };
+    const f: Filtros = { unidade: un, de, ate, situacoes: sits, status: modelo.id === 'rel-os' ? stOS : stMoto, mecanicoId: mec };
     onFechar();
     abrir({ tipo: 'pdf', montar: (c) => modelo.montar(c, id, f) });
   };
@@ -200,6 +204,14 @@ function Configurar({ modelo, onFechar }: { modelo: Modelo; onFechar: () => void
                 <option value="manutencao">Só em manutenção</option>
                 <option value="transferencia">Só em transferência</option>
                 <option value="vendida">Só vendidas</option>
+              </Selecao>
+            </Campo>
+          )}
+          {fs.includes('mecanico') && (
+            <Campo rotulo="Mecânico">
+              <Selecao value={mec} onChange={(e) => setMec(e.target.value)}>
+                <option value="todos">Todos os mecânicos</option>
+                {db.mecanicos.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
               </Selecao>
             </Campo>
           )}

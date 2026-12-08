@@ -18,7 +18,8 @@ export type Bloco =
   | { t: 'aviso'; texto: string }
   | { t: 'checklist'; itens: [string, boolean][] }
   | { t: 'assinaturas'; nomes: string[] }
-  | { t: 'espaco'; h: number };
+  | { t: 'espaco'; h: number }
+  | { t: 'quebra' };
 
 export interface DocSpec {
   arquivo: string;
@@ -171,9 +172,10 @@ export async function gerarPDF(spec: DocSpec): Promise<Uint8Array> {
   for (const b of spec.blocos) {
     switch (b.t) {
       case 'espaco': y -= b.h; break;
+      case 'quebra': novaPagina(); break;
 
       case 'secao': {
-        garante(44);
+        garante(90);
         y -= 6;
         pg.drawRectangle({ x: M, y: y - 1, width: 4, height: 12, color: C.marca });
         escreve(b.texto, M + 11, y, 11.5, N, C.preto);

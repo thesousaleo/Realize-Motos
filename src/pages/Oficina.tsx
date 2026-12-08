@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Plus, Wrench, Trash2, Printer, Check, Save, Ban, Download, TriangleAlert, ClipboardCheck } from 'lucide-react';
+import { Plus, Wrench, Trash2, Printer, Check, Save, Ban, Download, TriangleAlert, ClipboardCheck, HardHat, Package } from 'lucide-react';
 import { useConsultas, useStore } from '../store';
 import { useNav } from '../nav';
-import { CHECKLIST, STATUS_OS, TIPOS_OS, type DB, type OrdemServico, type TipoOS } from '../types';
+import { CHECKLIST, STATUS_OS, TIPOS_OS, checklistDe, type DB, type OrdemServico, type TipoOS } from '../types';
+import { partesIguais, nomeMec } from '../comissao';
 import { Abas, Botao, Busca, Cabecalho, Campo, Cartao, Confirmar, Entrada, Lista, Modal, Selecao, Selo, SeloOS, Texto, cx } from '../ui';
 import { fmtData, fmtMoeda, normaliza, ordinal, somaDias, hoje } from '../utils';
 import { comprovanteOS } from '../pdf/documentos';
@@ -18,6 +19,7 @@ export default function Oficina() {
   const [f, setF] = useState<Filtro>('abertas');
   const [busca, setBusca] = useState('');
   const base = db.os.filter((o) => noFiltro(o.unidadeId));
+  const aguardando = db.motos.filter((m) => m.status === 'montagem' && noFiltro(m.unidadeId) && !db.os.some((o) => o.motoId === m.id && o.tipo === 'Montagem' && ABERTAS.includes(o.status)));
   const filtra = (o: OrdemServico, x: Filtro) =>
     x === 'todas' || (x === 'abertas' ? ABERTAS.includes(o.status) : x === 'concluidas' ? o.status === 'Concluída' : o.status === 'Cancelada');
   const lista = base
@@ -27,8 +29,17 @@ export default function Oficina() {
 
   return (
     <div>
-      <Cabecalho titulo="Oficina" descricao="Ordens de serviço, checklist de revisão e baixa automática de peças."
-        acoes={<Botao icone={<Plus size={18} />} onClick={() => abrir({ tipo: 'novaOS' })}>Abrir OS</Botao>} />
+      <Cabecalho titulo="Oficina" descricao="Montagens, revisões e manutenções — com o mecânico de cada serviço."
+        acoes={<>
+          <Botao variante="secundario" icone={<Package size={18} />} onClick={() => abrir({ tipo: 'novaOS', tipoOS: 'Montagem' })}>Registrar montagem</Botao>
+          <Botao icone={<Plus size={18} />} onClick={() => abrir({ tipo: 'novaOS' })}>Abrir OS</Botao>
+        </>} />
+      {aguardando.length > 0 && (
+        <button onClick={() => abrir({ tipo: 'novaOS', tipoOS: 'Montagem' })} className="mb-4 flex w-full items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm text-amber-900">
+          <Package size={18} className="shrink-0" />
+          <span><b>{aguardando.length} moto{aguardando.length > 1 ? 's' : ''} aguardando montagem</b>: {aguardando.map((m) => `${m.modelo} ${m.cor}`).join(', ')}. Toque para registrar.</span>
+        </button>
+      )}
       <Abas ativa={f} onTroca={setF} abas={[
         { id: 'abertas', rotulo: 'Em aberto', qtd: base.filter((o) => filtra(o, 'abertas')).length },
         { id: 'concluidas', rotulo: 'Concluídas', qtd: base.filter((o) => filtra(o, 'concluidas')).length },
@@ -43,10 +54,11 @@ export default function Oficina() {
           onLinha={(o) => abrir({ tipo: 'os', id: o.id })}
           colunas={[
             { rotulo: 'OS', render: (o) => <b>nº {o.numero}</b>, esconderCel: true },
-            { rotulo: 'Cliente', principal: true, render: (o) => <span><span className="md:hidden">OS nº {o.numero} · </span>{cli(o.clienteId)?.nome}</span> },
+            { rotulo: 'Cliente', principal: true, render: (o) => <span><span className="md:hidden">OS nº {o.numero} · </span>{cli(o.clienteId)?.nome ?? <span className="text-slate-500">Estoque da loja</span>}</span> },
             { rotulo: 'Moto', render: (o) => moto(o.motoId)?.modelo },
             { rotulo: 'Tipo', render: (o) => o.tipo },
             { rotulo: 'Abertura', render: (o) => fmtData(o.abertura) },
+            { rotulo: 'Mecânico', render: (o) => (o.mecanicos ?? []).map((x) => nomeMec(db, x.id).split(' ')[0]).join(', ') || <span className="text-amber-700">definir</span> },
             { rotulo: 'Unidade', render: (o) => un(o.unidadeId)?.nome, esconderCel: true },
             { rotulo: 'Status', render: (o) => <SeloOS s={o.status} /> },
             { rotulo: 'Valor', direita: true, render: (o) => fmtMoeda(totalOS(o)) },
@@ -57,38 +69,49 @@ export default function Oficina() {
   );
 }
 
-export function NovaOSForm({ revisaoId, clienteId, motoId }: { revisaoId?: string; clienteId?: string; motoId?: string }) {
+export function NovaOSForm({ revisaoId, clienteId, motoId, tipoOS }: { revisaoId?: string; clienteId?: string; motoId?: string; tipoOS?: TipoOS }) {
   const { db, unidade, acoes } = useStore();
   const { fechar, abrir } = useNav();
   const rev = db.revisoes.find((r) => r.id === revisaoId);
-  const [tipo, setTipo] = useState<TipoOS>(rev ? 'Revisão Trimestral' : 'Manutenção Corretiva');
+  const [tipo, setTipo] = useState<TipoOS>(rev ? 'Revisão Trimestral' : tipoOS ?? 'Manutenção Corretiva');
+  const [mecs, setMecs] = useState<{ id: string; parte: number }[]>([]);
   const [cId, setCId] = useState(rev?.clienteId ?? clienteId ?? '');
   const [mId, setMId] = useState(rev?.motoId ?? motoId ?? '');
   const [uId, setUId] = useState(rev?.unidadeId ?? (unidade !== 'todas' ? unidade : db.motos.find((m) => m.id === motoId)?.unidadeId ?? db.unidades.find((u) => u.ativa)?.id ?? ''));
   const [problema, setProblema] = useState(rev ? `${ordinal(rev.ciclo)} trimestral` : '');
   const motosCli = db.motos.filter((m) => m.clienteId === cId);
+  const montagem = tipo === 'Montagem';
+  const motosEstoque = db.motos.filter((m) => m.status !== 'vendida').sort((a, b) => Number(b.status === 'montagem') - Number(a.status === 'montagem') || a.modelo.localeCompare(b.modelo));
   const clientes = useMemo(() => [...db.clientes].sort((a, b) => a.nome.localeCompare(b.nome)), [db.clientes]);
 
   const salvar = () => {
     const revAlvo = rev ?? (tipo === 'Revisão Trimestral'
       ? db.revisoes.filter((r) => r.motoId === mId && r.status === 'pendente').sort((a, b) => a.prevista.localeCompare(b.prevista))[0]
       : undefined);
-    const r = acoes.abrirOS({ tipo, unidadeId: uId, clienteId: cId, motoId: mId, revisaoId: revAlvo?.id, problema });
+    const r = acoes.abrirOS({ tipo, unidadeId: uId, clienteId: montagem ? '' : cId, motoId: mId, revisaoId: montagem ? undefined : revAlvo?.id, problema: problema || (montagem ? 'Montagem de moto nova (estoque)' : ''), mecanicos: mecs });
     if (r.ok) { fechar(); abrir({ tipo: 'os', id: r.valor.id }); }
   };
 
   return (
     <Modal titulo="Abrir ordem de serviço" subtitulo={rev ? `A partir da ${ordinal(rev.ciclo)} prevista para ${fmtData(rev.prevista)}` : undefined} onFechar={fechar}
-      rodape={<><Botao variante="secundario" onClick={fechar}>Cancelar</Botao><Botao icone={<Wrench size={18} />} onClick={salvar} disabled={!cId || !mId}>Abrir OS</Botao></>}>
+      rodape={<><Botao variante="secundario" onClick={fechar}>Cancelar</Botao><Botao icone={<Wrench size={18} />} onClick={salvar} disabled={(!montagem && !cId) || !mId}>Abrir OS</Botao></>}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Campo rotulo="Tipo de serviço" obrigatorio className="sm:col-span-2">
           <div className="grid grid-cols-2 gap-2">
             {TIPOS_OS.map((t) => (
-              <button key={t} type="button" onClick={() => setTipo(t)} disabled={!!rev}
+              <button key={t} type="button" onClick={() => { setTipo(t); if ((t === 'Montagem') !== montagem) setMId(''); }} disabled={!!rev}
                 className={cx('min-h-11 rounded-lg border-2 px-3 py-2 text-sm font-semibold', tipo === t ? 'border-realize bg-realize/5 text-realize' : 'border-borda', rev && tipo !== t && 'opacity-40')}>{t}</button>
             ))}
           </div>
         </Campo>
+        {montagem ? (
+          <Campo rotulo="Moto do estoque" obrigatorio className="sm:col-span-2" dica="As que chegaram na caixa aparecem primeiro.">
+            <Selecao value={mId} onChange={(e) => { setMId(e.target.value); const mo = db.motos.find((x) => x.id === e.target.value); if (mo) setUId(mo.unidadeId); }}>
+              <option value="">Selecione…</option>
+              {motosEstoque.map((m) => <option key={m.id} value={m.id}>{m.status === 'montagem' ? '[Aguardando montagem] ' : ''}{m.modelo} {m.cor} — {m.serie}</option>)}
+            </Selecao>
+          </Campo>
+        ) : <>
         <Campo rotulo="Cliente" obrigatorio>
           <Selecao value={cId} onChange={(e) => { setCId(e.target.value); const ms = db.motos.filter((m) => m.clienteId === e.target.value); setMId(ms.length === 1 ? ms[0].id : ''); }} disabled={!!rev}>
             <option value="">Selecione…</option>
@@ -101,10 +124,12 @@ export function NovaOSForm({ revisaoId, clienteId, motoId }: { revisaoId?: strin
             {motosCli.map((m) => <option key={m.id} value={m.id}>{m.modelo} — {m.serie}</option>)}
           </Selecao>
         </Campo>
+        </>}
         <Campo rotulo="Unidade (oficina)" obrigatorio>
           <Selecao value={uId} onChange={(e) => setUId(e.target.value)}>{db.unidades.filter((u) => u.ativa).map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}</Selecao>
         </Campo>
-        <Campo rotulo="Relato do cliente / serviço" className="sm:col-span-2"><Texto value={problema} onChange={(e) => setProblema(e.target.value)} placeholder="Ex: barulho no freio traseiro" /></Campo>
+        <Campo rotulo={montagem ? 'Observação (opcional)' : 'Relato do cliente / serviço'} className="sm:col-span-2"><Texto value={problema} onChange={(e) => setProblema(e.target.value)} placeholder={montagem ? 'Ex: caixa com avaria na lateral' : 'Ex: barulho no freio traseiro'} /></Campo>
+        <div className="sm:col-span-2"><MecanicosSel valor={mecs} onChange={setMecs} unidadeId={uId} /></div>
       </div>
     </Modal>
   );
@@ -128,6 +153,7 @@ export function EditorOS({ id }: { id: string }) {
   const mudou = JSON.stringify(o) !== JSON.stringify(original);
   const pecasDisp = db.pecas.slice().sort((a, b) => a.nome.localeCompare(b.nome));
   const ehRevisao = o.tipo === 'Revisão Trimestral';
+  const lista = checklistDe(o.tipo);
   const feitos = o.checklist.filter(Boolean).length;
 
   const addPeca = () => {
@@ -141,10 +167,11 @@ export function EditorOS({ id }: { id: string }) {
   const faltando = o.pecas.filter((it) => (peca(it.pecaId)?.saldo[o.unidadeId] ?? 0) < it.qtd);
 
   return (
-    <Modal titulo={`OS nº ${o.numero} · ${o.tipo}`} subtitulo={`${c?.nome ?? ''} · ${m?.modelo ?? ''} (${m?.serie ?? ''}) · ${un(o.unidadeId)?.nome ?? ''}`} largura="xl" onFechar={fechar}
+    <Modal titulo={`OS nº ${o.numero} · ${o.tipo}`} subtitulo={`${c?.nome ?? 'Moto do estoque'} · ${m?.modelo ?? ''} (${m?.serie ?? ''}) · ${un(o.unidadeId)?.nome ?? ''}`} largura="xl" onFechar={fechar}
       rodape={encerrada ? (
         <>
-          <Botao variante="secundario" onClick={() => abrir({ tipo: 'cliente', id: o.clienteId, aba: 'servicos' })}>Ficha do cliente</Botao>
+          {c ? <Botao variante="secundario" onClick={() => abrir({ tipo: 'cliente', id: o.clienteId, aba: 'servicos' })}>Ficha do cliente</Botao>
+            : <Botao variante="secundario" onClick={() => abrir({ tipo: 'moto', id: o.motoId })}>Ficha da moto</Botao>}
           <Botao icone={<Printer size={18} />} onClick={() => abrir({ tipo: 'pdf', montar: (x) => comprovanteOS(x, o.id) })}>Imprimir / Gerar Comprovante (PDF)</Botao>
         </>
       ) : (
@@ -170,15 +197,17 @@ export function EditorOS({ id }: { id: string }) {
 
           {o.problema && <p className="rounded-lg bg-slate-50 p-3 text-sm"><b>Relato:</b> {o.problema}</p>}
 
-          {ehRevisao && (
+          <MecanicosSel valor={o.mecanicos ?? []} onChange={(v) => set('mecanicos', v)} unidadeId={o.unidadeId} somenteLeitura={encerrada} comissoes={original.comissoes} />
+
+          {lista && (
             <section>
               <div className="mb-2 flex items-center justify-between">
-                <h4 className="flex items-center gap-2 font-bold"><ClipboardCheck size={18} className="text-realize" /> Checklist da revisão trimestral</h4>
-                <span className="text-sm font-semibold text-slate-500">{feitos}/{CHECKLIST.length}</span>
+                <h4 className="flex items-center gap-2 font-bold"><ClipboardCheck size={18} className="text-realize" /> {o.tipo === 'Montagem' ? 'Checklist da montagem' : 'Checklist da revisão trimestral'}</h4>
+                <span className="text-sm font-semibold text-slate-500">{feitos}/{lista.length}</span>
               </div>
-              <div className="mb-3 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${(feitos / CHECKLIST.length) * 100}%` }} /></div>
+              <div className="mb-3 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${(feitos / lista.length) * 100}%` }} /></div>
               <ul className="grid gap-2 sm:grid-cols-2">
-                {CHECKLIST.map((item, i) => (
+                {lista.map((item, i) => (
                   <li key={item}>
                     <label className={cx('flex min-h-[52px] cursor-pointer items-center gap-3 rounded-xl border-2 px-3 py-2', o.checklist[i] ? 'border-emerald-500 bg-emerald-50' : 'border-borda', encerrada && 'cursor-default')}>
                       <input type="checkbox" className="h-5 w-5 accent-emerald-600" checked={o.checklist[i]} disabled={encerrada}
@@ -188,7 +217,7 @@ export function EditorOS({ id }: { id: string }) {
                   </li>
                 ))}
               </ul>
-              {!encerrada && <button className="mt-2 text-sm font-semibold text-realize hover:underline" onClick={() => set('checklist', CHECKLIST.map(() => true))}>Marcar todos</button>}
+              {!encerrada && <button className="mt-2 text-sm font-semibold text-realize hover:underline" onClick={() => set('checklist', lista.map(() => true))}>Marcar todos</button>}
             </section>
           )}
 
@@ -240,13 +269,14 @@ export function EditorOS({ id }: { id: string }) {
           </Campo>
           <div className="flex items-end justify-between border-t border-borda pt-3"><span className="font-semibold">Total</span><span className="text-2xl font-extrabold tabular-nums">{fmtMoeda(totalOS(o))}</span></div>
           {!encerrada && ehRevisao && <p className="text-xs text-slate-600">Ao concluir, as peças saem do estoque da {un(o.unidadeId)?.nome}, a revisão é marcada como feita e a próxima é agendada para {fmtData(somaDias(hoje(), 90))}.</p>}
-          {!encerrada && !ehRevisao && <p className="text-xs text-slate-600">Ao concluir, as peças saem do estoque da {un(o.unidadeId)?.nome} e o serviço fica registrado na ficha do cliente e da moto.</p>}
+          {!encerrada && o.tipo === 'Montagem' && <p className="text-xs text-slate-600">Ao concluir, a moto fica <b>Disponível</b> para venda e a comissão da montagem é registrada para o(s) mecânico(s).</p>}
+          {!encerrada && !ehRevisao && o.tipo !== 'Montagem' && <p className="text-xs text-slate-600">Ao concluir, as peças saem do estoque da {un(o.unidadeId)?.nome} e o serviço fica registrado na ficha do cliente e da moto.</p>}
         </aside>
       </div>
 
       {confirma === 'concluir' && (
         <Confirmar titulo="Concluir esta OS?" rotulo="Sim, concluir"
-          texto={<>As peças lançadas serão baixadas do estoque{ehRevisao ? ' e a próxima revisão será agendada automaticamente' : ''}. Depois de concluída, a OS não pode mais ser alterada.</>}
+          texto={<>As peças lançadas serão baixadas do estoque, a comissão de {(o.mecanicos ?? []).map((x) => nomeMec(db, x.id)).join(' e ') || 'ninguém'} será registrada{ehRevisao ? ' e a próxima revisão será agendada automaticamente' : ''}{o.tipo === 'Montagem' ? ' e a moto ficará disponível para venda' : ''}. Depois de concluída, a OS não pode mais ser alterada.</>}
           onNao={() => setConfirma(null)}
           onSim={() => { const r = acoes.concluirOS(o); setConfirma(null); if (r.ok) { fechar(); abrir({ tipo: 'pdf', montar: (x) => comprovanteOS(x, o.id) }); } }} />
       )}
@@ -345,5 +375,67 @@ export function Comprovante({ osId }: { osId: string }) {
       {emQuadro && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Se a impressão não abrir aqui, use “Baixar comprovante”: o arquivo abre já pronto para imprimir ou salvar em PDF.</p>}
       <div className="area-impressao overflow-hidden rounded-xl border border-borda" dangerouslySetInnerHTML={{ __html: corpo }} />
     </Modal>
+  );
+}
+
+/** Escolha de quem fez o serviço, com divisão da comissão. */
+export function MecanicosSel({ valor, onChange, unidadeId, somenteLeitura, comissoes }:
+  { valor: { id: string; parte: number }[]; onChange: (v: { id: string; parte: number }[]) => void; unidadeId: string; somenteLeitura?: boolean; comissoes?: { mecanicoId: string; valor: number }[] }) {
+  const { db } = useStore();
+  const ativos = db.mecanicos.filter((m) => m.ativo || valor.some((v) => v.id === m.id))
+    .sort((a, b) => Number(b.unidadeId === unidadeId) - Number(a.unidadeId === unidadeId) || a.nome.localeCompare(b.nome));
+  const manual = db.comissao.divisao === 'manual';
+  const soma = valor.reduce((s, x) => s + x.parte, 0);
+  const alternar = (id: string) => {
+    const ids = valor.some((v) => v.id === id) ? valor.filter((v) => v.id !== id).map((v) => v.id) : [...valor.map((v) => v.id), id];
+    onChange(ids.length ? partesIguais(ids) : []);
+  };
+  return (
+    <section>
+      <h4 className="mb-2 flex items-center gap-2 font-bold"><HardHat size={18} className="text-realize" /> Quem fez o serviço</h4>
+      {ativos.length === 0 ? (
+        <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Nenhum mecânico cadastrado. Cadastre a equipe em <b>Equipe e comissões</b> para registrar quem fez cada serviço.</p>
+      ) : somenteLeitura ? (
+        <ul className="flex flex-wrap gap-2">
+          {valor.length === 0 && <li className="text-sm text-slate-500">Não informado.</li>}
+          {valor.map((v) => {
+            const c = comissoes?.find((x) => x.mecanicoId === v.id);
+            return <li key={v.id} className="rounded-lg border border-borda px-3 py-2 text-sm"><b>{nomeMec(db, v.id)}</b>{valor.length > 1 && ` · ${v.parte}%`}{c && <span className="ml-2 text-emerald-700">comissão {fmtMoeda(c.valor)}</span>}</li>;
+          })}
+        </ul>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-2">
+            {ativos.map((m) => {
+              const sel = valor.some((v) => v.id === m.id);
+              return (
+                <button key={m.id} type="button" onClick={() => alternar(m.id)}
+                  className={cx('flex h-11 items-center gap-2 rounded-lg border-2 px-3 text-sm font-semibold', sel ? 'border-realize bg-realize/5 text-realize' : 'border-borda text-slate-700')}>
+                  <span className={cx('grid h-5 w-5 place-items-center rounded border-2', sel ? 'border-realize bg-realize text-white' : 'border-slate-300')}>{sel && <Check size={12} />}</span>
+                  {m.nome}
+                  {m.unidadeId !== unidadeId && <span className="text-xs font-normal text-slate-400">({db.unidades.find((u) => u.id === m.unidadeId)?.nome.replace('Unidade ', '')})</span>}
+                </button>
+              );
+            })}
+          </div>
+          {valor.length > 1 && (
+            <div className="mt-3 rounded-lg bg-slate-50 p-3">
+              <p className="mb-2 text-sm text-slate-600">{manual ? 'Divisão da comissão (deve somar 100%):' : 'Comissão dividida em partes iguais.'}</p>
+              {manual && (
+                <div className="flex flex-wrap gap-3">
+                  {valor.map((v) => (
+                    <label key={v.id} className="flex items-center gap-2 text-sm">
+                      <span className="font-medium">{nomeMec(db, v.id).split(' ')[0]}</span>
+                      <Entrada type="number" min={0} max={100} value={v.parte} className="!h-10 !w-20" onChange={(e) => onChange(valor.map((x) => (x.id === v.id ? { ...x, parte: Number(e.target.value) } : x)))} />%
+                    </label>
+                  ))}
+                  <span className={cx('self-center text-sm font-semibold', Math.abs(soma - 100) < 0.05 ? 'text-emerald-700' : 'text-red-700')}>Total {soma.toFixed(0)}%</span>
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </section>
   );
 }

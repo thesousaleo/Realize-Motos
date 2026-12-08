@@ -1,6 +1,7 @@
 import type { DB, Moto, Peca, Cliente, Venda, Revisao, OrdemServico, Evento, MovPeca, Transferencia } from './types';
 import { CHECKLIST } from './types';
 import { hoje, somaDias } from './utils';
+import { calcularComissoes, configPadrao, partesIguais } from './comissao';
 
 const CHECKLIST_LEN = CHECKLIST.length;
 
@@ -41,6 +42,9 @@ export function criarSeed(): DB {
     m('m14', 'Cargo 1500', 'Realize Work', 'Branca', 1500, 'Lítio 60V 32Ah', 65, 'RZ-CG1500-24B021', 7800, 10990, 'u3', -100, 'vendida'),
     m('m15', 'Retrô 1200', 'Realize Classic', 'Creme', 1200, 'Lítio 60V 24Ah', 55, 'RZ-RT1200-24C011', 7100, 9890, 'u2', -50, 'vendida'),
     m('m16', 'Urban 1000', 'Realize City', 'Vermelha', 1000, 'Lítio 60V 20Ah', 50, 'RZ-UR1000-24D077', 6200, 8990, 'u1', -12, 'vendida'),
+    // Chegaram na caixa e aguardam montagem
+    m('m17', 'Sprint 2000', 'Realize Sport', 'Azul', 2000, 'Lítio 72V 30Ah', 70, 'RZ-SP2000-24B020', 8900, 12490, 'u1', -1, 'montagem', 'Chegou na caixa.'),
+    m('m18', 'Scooter Lite 800', 'Realize City', 'Branca', 800, 'Chumbo 48V 20Ah', 35, 'RZ-SL800-24C040', 4100, 6290, 'u2', -1, 'montagem', 'Chegou na caixa.'),
   ];
 
   const p = (id: string, nome: string, sku: string, categoria: Peca['categoria'], custo: number, preco: number, minimo: number,
@@ -153,6 +157,37 @@ export function criarSeed(): DB {
   movPecas.push({ id: 'mv-va', pecaId: 'p2', unidadeId: 'u2', tipo: 'venda', qtd: -1, motivo: `Venda nº ${nVenda}`, data: dt(-1, '11:20') });
   eventos.push({ id: 'e-va', data: dt(-1, '11:20'), tipo: 'venda', texto: `Venda nº ${nVenda}: Carregador 60V 3A para José Ribamar Costa`, unidadeId: 'u2', clienteId: 'c2' });
 
+  // Equipe da oficina e montagens já feitas
+  const mecanicos = [
+    { id: 'k1', nome: 'Diego Ferreira', unidadeId: 'u1', ativo: true },
+    { id: 'k2', nome: 'Wesley Santos', unidadeId: 'u2', ativo: true },
+    { id: 'k3', nome: 'Paulo Henrique', unidadeId: 'u3', ativo: true },
+  ];
+  const comissao = configPadrao();
+  const dbParcial = { mecanicos, comissao } as unknown as DB;
+  os[0].mecanicos = [{ id: 'k1', parte: 100 }];
+  os[0].comissoes = calcularComissoes(dbParcial, os[0]);
+  os[1].mecanicos = [{ id: 'k3', parte: 100 }];
+  const montar = (motoId: string, dias: number, ks: string[], obs: string) => {
+    const mo = motos.find((x) => x.id === motoId)!;
+    nOS++;
+    const o: OrdemServico = {
+      id: `os${nOS}`, numero: nOS, tipo: 'Montagem', status: 'Concluída', unidadeId: mo.unidadeId, clienteId: '', motoId,
+      abertura: d(dias), conclusao: d(dias), problema: 'Montagem de moto nova (estoque)', checklist: Array(CHECKLIST_LEN).fill(true),
+      obs, pecas: [], maoDeObra: 0, mecanicos: partesIguais(ks),
+    };
+    o.comissoes = calcularComissoes(dbParcial, o);
+    os.push(o);
+    eventos.push({ id: `e-${o.id}`, data: dt(dias, '17:00'), tipo: 'os', texto: `OS nº ${o.numero} concluída — Montagem de ${mo.modelo} ${mo.cor}`, unidadeId: mo.unidadeId, motoId });
+  };
+  montar('m16', -14, ['k1'], 'Montada e testada.');
+  montar('m10', -29, ['k3'], 'Montada. Ajustado limitador de velocidade infantil.');
+  montar('m8', -19, ['k3'], 'Montada e testada.');
+  montar('m9', -4, ['k3'], 'Montada; retrovisor reapertado.');
+  montar('m7', -9, ['k1'], 'Montada e testada.');
+  montar('m3', -24, ['k1', 'k2'], 'Montagem em dupla para treinamento do Wesley.');
+  montar('m15', -49, ['k2'], 'Montada e testada.');
+
   // Transferências em trânsito
   const transferencias: Transferencia[] = [
     { id: 't1', tipo: 'moto', motoId: 'm7', origemId: 'u1', destinoId: 'u2', status: 'transito', criadaEm: dt(-1, '08:40'), atualizadaEm: dt(-1, '08:40'), obs: 'Cliente da Zona Sul pediu a Sprint vermelha.' },
@@ -172,7 +207,7 @@ export function criarSeed(): DB {
 
   return {
     versao: 1, unidades, motos, pecas, movPecas, clientes, vendas, revisoes, os, transferencias, eventos,
-    seq: { venda: nVenda, os: nOS },
+    mecanicos, comissao, seq: { venda: nVenda, os: nOS },
   };
 }
 
@@ -181,6 +216,6 @@ export function bancoVazio(): DB {
   const s = criarSeed();
   return {
     versao: 1, unidades: s.unidades, motos: [], pecas: [], movPecas: [], clientes: [], vendas: [], revisoes: [], os: [],
-    transferencias: [], eventos: [], seq: { venda: 1000, os: 500 },
+    transferencias: [], eventos: [], mecanicos: [], comissao: configPadrao(), seq: { venda: 1000, os: 500 },
   };
 }

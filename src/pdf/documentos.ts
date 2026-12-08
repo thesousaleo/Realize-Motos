@@ -1,6 +1,7 @@
 /** Banco de documentos: cada função monta a descrição (blocos) de um PDF a partir dos dados. */
 import type { DB, Id, StatusMoto } from '../types';
-import { CHECKLIST } from '../types';
+import { checklistDe } from '../types';
+import { nomeMec } from '../comissao';
 import type { Bloco, Celula, DocSpec, Tom } from './motor';
 import { diffDias, fmtData, fmtDataHora, fmtMoeda, garantiaAte, hoje, agora, ordinal, situacaoRevisao, type SituacaoRevisao } from '../utils';
 
@@ -8,7 +9,7 @@ export interface Ctx { db: DB; verCusto: boolean; autor: string }
 
 const ROT_MOTO: Record<StatusMoto, [string, Tom]> = {
   disponivel: ['Disponível', 'verde'], reservada: ['Reservada', 'azul'], vendida: ['Vendida', 'escuro'],
-  manutencao: ['Em manutenção', 'cinza'], transferencia: ['Em transferência', 'ambar'],
+  manutencao: ['Em manutenção', 'cinza'], transferencia: ['Em transferência', 'ambar'], montagem: ['Aguardando montagem', 'marca'],
 };
 const ROT_REV: Record<SituacaoRevisao, [string, Tom]> = {
   atrasada: ['Atrasada', 'vermelho'], vencendo: ['Vence em breve', 'ambar'], emdia: ['Em dia', 'verde'], concluida: ['Concluída', 'cinza'],
@@ -213,17 +214,19 @@ export function comprovanteOS(c: Ctx, osId: Id): DocSpec {
   const m = mot(c, o.motoId);
   const prox = c.db.revisoes.filter((r) => r.motoId === o.motoId && r.status === 'pendente').sort((a, b) => a.prevista.localeCompare(b.prevista))[0];
   return {
-    arquivo: `OS-${o.numero}-${slug(x?.nome ?? '')}.pdf`,
+    arquivo: `OS-${o.numero}-${slug(x?.nome ?? m?.serie ?? '')}.pdf`,
     tipo: 'Ordem de serviço',
     titulo: `${o.tipo}`,
-    subtitulo: `${x?.nome ?? ''} · ${m?.modelo ?? ''} (${m?.serie ?? ''})`,
+    subtitulo: `${x?.nome ?? 'Moto do estoque'} · ${m?.modelo ?? ''} (${m?.serie ?? ''})`,
     codigo: `OS nº ${o.numero}`,
     rodape: rodape(c),
     blocos: [
       { t: 'cards', itens: [['Status', o.status, TOM_OS[o.status]], ['Abertura', fmtData(o.abertura)], ['Conclusão', fmtData(o.conclusao)], ['Total', fmtMoeda(totalOS(o))]] },
-      { t: 'kv', itens: [['Cliente', x?.nome ?? ''], ['CPF', x?.cpf ?? ''], ['Telefone', x?.telefone ?? ''], ['Moto', `${m?.modelo ?? ''} · ${m?.cor ?? ''}`], ['Nº de série', m?.serie ?? ''], ['Unidade', un(c, o.unidadeId)]] },
+      { t: 'kv', itens: x ? [['Cliente', x.nome], ['CPF', x.cpf], ['Telefone', x.telefone], ['Moto', `${m?.modelo ?? ''} · ${m?.cor ?? ''}`], ['Nº de série', m?.serie ?? ''], ['Unidade', un(c, o.unidadeId)]]
+        : [['Moto', `${m?.modelo ?? ''} · ${m?.cor ?? ''}`], ['Nº de série', m?.serie ?? ''], ['Unidade', un(c, o.unidadeId)]] },
       ...(o.problema ? [{ t: 'aviso', texto: `Relato do cliente: ${o.problema}` } as Bloco] : []),
-      ...(o.tipo === 'Revisão Trimestral' ? [{ t: 'secao', texto: 'Checklist da revisão' } as Bloco, { t: 'checklist', itens: CHECKLIST.map((it, i) => [it, o.checklist[i]]) } as Bloco] : []),
+      ...(checklistDe(o.tipo) ? [{ t: 'secao', texto: o.tipo === 'Montagem' ? 'Checklist da montagem' : 'Checklist da revisão' } as Bloco, { t: 'checklist', itens: checklistDe(o.tipo)!.map((it, i) => [it, !!o.checklist[i]]) } as Bloco] : []),
+      ...((o.mecanicos ?? []).length ? [{ t: 'kv', cols: 2, itens: [['Mecânico(s) responsável(is)', (o.mecanicos ?? []).map((x) => `${nomeMec(c.db, x.id)}${(o.mecanicos ?? []).length > 1 ? ` (${x.parte}%)` : ''}`).join(', ')], ['Tipo de serviço', o.tipo]] } as Bloco] : []),
       { t: 'secao', texto: 'Peças e serviços' },
       {
         t: 'tabela',
@@ -236,7 +239,7 @@ export function comprovanteOS(c: Ctx, osId: Id): DocSpec {
       },
       ...(o.obs ? [{ t: 'secao', texto: 'Observações do mecânico' } as Bloco, { t: 'texto', texto: o.obs } as Bloco] : []),
       ...(prox ? [{ t: 'aviso', texto: `Sua próxima revisão (${ordinal(prox.ciclo)}) está prevista para ${fmtData(prox.prevista)}. Nós avisamos pelo WhatsApp!` } as Bloco] : []),
-      { t: 'assinaturas', nomes: [x?.nome ?? 'Cliente', 'Mecânico responsável'] },
+      { t: 'assinaturas', nomes: x ? [x.nome, 'Mecânico responsável'] : ['Mecânico responsável', 'Gerente da unidade'] },
     ],
   };
 }
@@ -280,7 +283,7 @@ const addDias = (d: string, n: number) => {
 
 /* ============================ RELATÓRIOS ============================ */
 
-export interface Filtros { unidade: string; de: string; ate: string; situacoes?: SituacaoRevisao[]; status?: string; soAlerta?: boolean }
+export interface Filtros { unidade: string; de: string; ate: string; situacoes?: SituacaoRevisao[]; status?: string; soAlerta?: boolean; mecanicoId?: string }
 
 export function relVendas(c: Ctx, f: Filtros): DocSpec {
   const fu = filtroUn(f.unidade);
@@ -446,5 +449,104 @@ export function relTransferencias(c: Ctx, f: Filtros): DocSpec {
           un(c, t.origemId).replace('Unidade ', ''), un(c, t.destinoId).replace('Unidade ', ''), { t: ST[t.status][0], tom: ST[t.status][1] }, t.obs || '—']),
         vazio: 'Nenhuma transferência no período.' },
     ],
+  };
+}
+
+/* ============================ OFICINA: PRODUÇÃO E COMISSÕES ============================ */
+
+const diaSemana = (d: string) => {
+  const [y, m, dd] = d.split('-').map(Number);
+  const n = new Date(y, m - 1, dd).toLocaleDateString('pt-BR', { weekday: 'long' });
+  return n.charAt(0).toUpperCase() + n.slice(1);
+};
+const oQueFoiFeito = (c: Ctx, o: DB['os'][number]) => {
+  const partes = [o.obs || o.problema || o.tipo];
+  if (o.pecas.length) partes.push(`Peças: ${o.pecas.map((p) => `${p.qtd} × ${pec(c, p.pecaId)?.nome ?? ''}`).join(', ')}`);
+  return partes.join('\n');
+};
+const mecsTxt = (c: Ctx, o: DB['os'][number]) => (o.mecanicos ?? []).map((x) => `${nomeMec(c.db, x.id)}${(o.mecanicos ?? []).length > 1 ? ` (${x.parte}%)` : ''}`).join(', ') || 'não informado';
+const comissaoDe = (o: DB['os'][number], mecId?: string) => (o.comissoes ?? []).filter((x) => !mecId || x.mecanicoId === mecId).reduce((s, x) => s + x.valor, 0);
+
+export function relProducao(c: Ctx, f: Filtros): DocSpec {
+  const fu = filtroUn(f.unidade);
+  const doMec = (o: DB['os'][number]) => !f.mecanicoId || f.mecanicoId === 'todos' || (o.mecanicos ?? []).some((x) => x.id === f.mecanicoId);
+  const concl = c.db.os.filter((o) => o.status === 'Concluída' && o.conclusao && fu(o.unidadeId) && noPeriodo(o.conclusao, f.de, f.ate) && doMec(o))
+    .sort((a, b) => (a.conclusao ?? '').localeCompare(b.conclusao ?? '') || a.numero - b.numero);
+  const andamento = c.db.os.filter((o) => ['Aberta', 'Em Andamento', 'Aguardando Peça'].includes(o.status) && fu(o.unidadeId) && doMec(o)).sort((a, b) => a.numero - b.numero);
+  const mecId = f.mecanicoId && f.mecanicoId !== 'todos' ? f.mecanicoId : undefined;
+  const totalCom = concl.reduce((s, o) => s + comissaoDe(o, mecId), 0);
+  const dias = [...new Set(concl.map((o) => o.conclusao!))];
+  const blocos: Bloco[] = [
+    { t: 'cards', itens: [['Serviços concluídos', String(concl.length)], ['Montagens', String(concl.filter((o) => o.tipo === 'Montagem').length)], ['Revisões', String(concl.filter((o) => o.tipo === 'Revisão Trimestral').length)], [mecId ? 'Comissão do mecânico' : 'Comissões no período', fmtMoeda(totalCom), 'marca']] },
+  ];
+  for (const d of dias) {
+    const doDia = concl.filter((o) => o.conclusao === d);
+    blocos.push({ t: 'secao', texto: `${diaSemana(d)}, ${fmtData(d)} — ${doDia.length} serviço${doDia.length > 1 ? 's' : ''}` });
+    blocos.push({
+      t: 'tabela',
+      colunas: [{ rot: 'OS', larg: 0.55 }, { rot: 'Serviço', larg: 1.15 }, { rot: 'Moto / modelo', larg: 1.5 }, { rot: 'Cliente', larg: 1.3 }, { rot: 'O que foi feito', larg: 2.6 }, { rot: 'Mecânico', larg: 1.4 }, { rot: 'Comissão', larg: 0.95, dir: true }],
+      linhas: doDia.map((o) => {
+        const m = mot(c, o.motoId);
+        return [String(o.numero), { t: o.tipo, tom: o.tipo === 'Montagem' ? 'marca' : o.tipo === 'Revisão Trimestral' ? 'verde' : 'cinza' }, `${m?.modelo ?? ''} ${m?.cor ?? ''}\n${m?.serie ?? ''}`, cli(c, o.clienteId)?.nome ?? 'Estoque', oQueFoiFeito(c, o), mecsTxt(c, o), fmtMoeda(comissaoDe(o, mecId))];
+      }),
+      total: ['', '', '', '', '', 'Total do dia', fmtMoeda(doDia.reduce((s, o) => s + comissaoDe(o, mecId), 0))],
+    });
+  }
+  if (!dias.length) blocos.push({ t: 'texto', texto: 'Nenhum serviço concluído no período.', cor: 'cinza' });
+  blocos.push({ t: 'secao', texto: `Em andamento agora (${andamento.length}) — ainda sem comissão` });
+  blocos.push({
+    t: 'tabela',
+    colunas: [{ rot: 'OS', larg: 0.6 }, { rot: 'Aberta em', larg: 1 }, { rot: 'Serviço', larg: 1.4 }, { rot: 'Moto', larg: 1.8 }, { rot: 'Mecânico', larg: 1.6 }, { rot: 'Status', larg: 1.3 }],
+    linhas: andamento.map((o) => [String(o.numero), fmtData(o.abertura), o.tipo, `${mot(c, o.motoId)?.modelo ?? ''} · ${mot(c, o.motoId)?.serie ?? ''}`, mecsTxt(c, o), { t: o.status, tom: TOM_OS[o.status] }]),
+    vazio: 'Nenhum serviço em andamento.',
+  });
+  blocos.push({ t: 'texto', texto: 'A comissão é registrada no dia em que a OS é concluída, com a regra válida naquele momento.', tam: 8.5, cor: 'cinza' });
+  return {
+    arquivo: `Producao-Oficina-${f.de}-a-${f.ate}.pdf`, tipo: 'Produção da oficina', paisagem: true,
+    titulo: `Produção de ${periodo(f.de, f.ate)}`, subtitulo: `${nomeFiltroUn(c, f.unidade)}${mecId ? ` · ${nomeMec(c.db, mecId)}` : ' · todos os mecânicos'}`, rodape: rodape(c), blocos,
+  };
+}
+
+export function fechamentoComissao(c: Ctx, f: Filtros): DocSpec {
+  const fu = filtroUn(f.unidade);
+  const concl = c.db.os.filter((o) => o.status === 'Concluída' && o.conclusao && noPeriodo(o.conclusao, f.de, f.ate) && fu(o.unidadeId));
+  const mecs = c.db.mecanicos.filter((m) => (!f.mecanicoId || f.mecanicoId === 'todos' || m.id === f.mecanicoId) && (m.ativo || concl.some((o) => (o.mecanicos ?? []).some((x) => x.id === m.id))));
+  const dele = (id: string) => concl.filter((o) => (o.mecanicos ?? []).some((x) => x.id === id)).sort((a, b) => (a.conclusao ?? '').localeCompare(b.conclusao ?? '') || a.numero - b.numero);
+  const tot = (id: string) => dele(id).reduce((s, o) => s + comissaoDe(o, id), 0);
+  const blocos: Bloco[] = [];
+  if (mecs.length > 1) {
+    blocos.push({ t: 'cards', itens: [['Mecânicos', String(mecs.length)], ['Serviços', String(concl.length)], ['Total a pagar', fmtMoeda(mecs.reduce((s, m) => s + tot(m.id), 0)), 'marca']] });
+    blocos.push({ t: 'secao', texto: 'Resumo por mecânico' });
+    blocos.push({
+      t: 'tabela',
+      colunas: [{ rot: 'Mecânico', larg: 2 }, { rot: 'Unidade', larg: 1.2 }, { rot: 'Montagens', larg: 0.9, dir: true }, { rot: 'Revisões', larg: 0.9, dir: true }, { rot: 'Outros', larg: 0.8, dir: true }, { rot: 'Comissão', larg: 1.2, dir: true }],
+      linhas: mecs.map((m) => { const x = dele(m.id); return [m.nome, un(c, m.unidadeId).replace('Unidade ', ''), String(x.filter((o) => o.tipo === 'Montagem').length), String(x.filter((o) => o.tipo === 'Revisão Trimestral').length), String(x.filter((o) => o.tipo !== 'Montagem' && o.tipo !== 'Revisão Trimestral').length), fmtMoeda(tot(m.id))]; }),
+      total: ['Total', '', '', '', '', fmtMoeda(mecs.reduce((s, m) => s + tot(m.id), 0))],
+    });
+    const semMec = concl.filter((o) => !(o.mecanicos ?? []).length);
+    if (semMec.length) blocos.push({ t: 'aviso', texto: `Atenção: ${semMec.length} serviço(s) concluído(s) no período sem mecânico informado (OS ${semMec.map((o) => o.numero).join(', ')}). Eles não entram na comissão.` });
+  }
+  mecs.forEach((m, i) => {
+    const x = dele(m.id);
+    if (mecs.length > 1) blocos.push({ t: 'quebra' });
+    else if (i === 0) blocos.push({ t: 'cards', itens: [['Serviços', String(x.length)], ['Montagens', String(x.filter((o) => o.tipo === 'Montagem').length)], ['Revisões', String(x.filter((o) => o.tipo === 'Revisão Trimestral').length)], ['A receber', fmtMoeda(tot(m.id)), 'marca']] });
+    blocos.push({ t: 'secao', texto: `${m.nome} · ${un(c, m.unidadeId)}` });
+    blocos.push({ t: 'texto', texto: `Regra: ${m.regraPropria ? 'própria do mecânico' : 'regra geral da oficina'}. Período: ${periodo(f.de, f.ate)}.`, tam: 9, cor: 'cinza' });
+    blocos.push({
+      t: 'tabela',
+      colunas: [{ rot: 'Data', larg: 0.9 }, { rot: 'OS', larg: 0.55 }, { rot: 'Serviço', larg: 1.3 }, { rot: 'Moto / série', larg: 2 }, { rot: 'Cliente', larg: 1.4 }, { rot: 'Parte', larg: 0.6, dir: true }, { rot: 'Comissão', larg: 1, dir: true }],
+      linhas: x.map((o) => [fmtData(o.conclusao), String(o.numero), o.tipo, `${mot(c, o.motoId)?.modelo ?? ''}\n${mot(c, o.motoId)?.serie ?? ''}`, cli(c, o.clienteId)?.nome ?? 'Estoque',
+        `${(o.mecanicos ?? []).find((y) => y.id === m.id)?.parte ?? 0}%`, fmtMoeda(comissaoDe(o, m.id))]),
+      total: x.length ? ['', '', '', '', '', 'Total', fmtMoeda(tot(m.id))] : undefined,
+      vazio: 'Nenhum serviço concluído no período.',
+    });
+    blocos.push({ t: 'texto', texto: `Declaro que conferi os serviços acima e recebi ${fmtMoeda(tot(m.id))} referente à comissão do período.`, tam: 9.5 });
+    blocos.push({ t: 'assinaturas', nomes: [m.nome, 'Diretoria / Gerente'] });
+  });
+  if (!mecs.length) blocos.push({ t: 'texto', texto: 'Nenhum mecânico cadastrado.', cor: 'cinza' });
+  const um = mecs.length === 1 ? mecs[0] : undefined;
+  return {
+    arquivo: `Comissao-${um ? slug(um.nome) : 'Oficina'}-${f.de}-a-${f.ate}.pdf`, tipo: 'Fechamento de comissão',
+    titulo: um ? um.nome : 'Comissões da oficina', subtitulo: `${periodo(f.de, f.ate)} · ${nomeFiltroUn(c, f.unidade)}`, rodape: rodape(c), blocos,
   };
 }

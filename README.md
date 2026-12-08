@@ -61,6 +61,19 @@ Cada ação do `store` trabalha numa cópia do banco: ou aplica tudo, ou nada (c
 | Oficina (OS) | ✓ | ✓ | | ✓ |
 | Gerenciar unidades / restaurar dados | ✓ | | | |
 
+## Oficina: montagem, mecânicos e comissões
+
+- **Montagem** é um tipo de serviço para motos do estoque. Moto cadastrada como "chegou desmontada" fica *Aguardando Montagem*, não pode ser vendida e vira *Disponível* quando a OS de montagem é concluída (com checklist próprio).
+- Toda OS registra **quem fez o serviço** (um ou mais mecânicos). Com mecânicos cadastrados, a OS só é concluída com o responsável informado.
+- **Equipe e comissões** (menu): cadastro de mecânicos, regras e produção.
+  - Regra por tipo de serviço: valor fixo, % da mão de obra ou % do total da OS.
+  - Regra própria por mecânico (opcional).
+  - Divisão entre mecânicos: partes iguais ou % definido na OS.
+  - Período do fechamento: semanal, quinzenal ou mensal.
+  - A comissão é calculada e **congelada ao concluir a OS** (mudar a regra não altera o passado).
+- PDFs: **Produção da oficina** (dia a dia: serviço, moto, modelo, série, o que foi feito, quem fez) e **Fechamento de comissão** (por mecânico, com assinatura).
+- O perfil Mecânico vê a produção, mas não os valores de comissão nem as regras.
+
 ## Documentos em PDF
 
 Menu **Documentos (PDF)**, gerados no próprio navegador com `pdf-lib` (`src/pdf/`), com a identidade da marca:
