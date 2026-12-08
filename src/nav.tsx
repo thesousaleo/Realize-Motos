@@ -1,9 +1,11 @@
 import { createContext, useContext } from 'react';
 import type { Id, Revisao } from './types';
+import type { Ctx } from './pdf/documentos';
+import type { DocSpec } from './pdf/motor';
 import { useConsultas, useStore } from './store';
 import { fmtData, linkWhatsApp } from './utils';
 
-export type Rota = 'painel' | 'vendas' | 'motos' | 'pecas' | 'clientes' | 'revisoes' | 'oficina' | 'unidades' | 'usuarios';
+export type Rota = 'painel' | 'vendas' | 'motos' | 'pecas' | 'clientes' | 'revisoes' | 'oficina' | 'unidades' | 'usuarios' | 'documentos';
 
 export type ModalGlobal =
   | { tipo: 'moto'; id: Id }
@@ -11,7 +13,8 @@ export type ModalGlobal =
   | { tipo: 'os'; id: Id }
   | { tipo: 'novaOS'; revisaoId?: Id; clienteId?: Id; motoId?: Id }
   | { tipo: 'comprovante'; osId: Id }
-  | { tipo: 'transferencia'; item?: 'moto' | 'peca'; motoId?: Id; pecaId?: Id };
+  | { tipo: 'transferencia'; item?: 'moto' | 'peca'; motoId?: Id; pecaId?: Id }
+  | { tipo: 'pdf'; montar: (c: Ctx) => DocSpec };
 
 export interface Nav {
   rota: Rota;

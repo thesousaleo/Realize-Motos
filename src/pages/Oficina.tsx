@@ -5,6 +5,7 @@ import { useNav } from '../nav';
 import { CHECKLIST, STATUS_OS, TIPOS_OS, type DB, type OrdemServico, type TipoOS } from '../types';
 import { Abas, Botao, Busca, Cabecalho, Campo, Cartao, Confirmar, Entrada, Lista, Modal, Selecao, Selo, SeloOS, Texto, cx } from '../ui';
 import { fmtData, fmtMoeda, normaliza, ordinal, somaDias, hoje } from '../utils';
+import { comprovanteOS } from '../pdf/documentos';
 
 type Filtro = 'abertas' | 'concluidas' | 'canceladas' | 'todas';
 const ABERTAS = ['Aberta', 'Em Andamento', 'Aguardando Peça'];
@@ -144,7 +145,7 @@ export function EditorOS({ id }: { id: string }) {
       rodape={encerrada ? (
         <>
           <Botao variante="secundario" onClick={() => abrir({ tipo: 'cliente', id: o.clienteId, aba: 'servicos' })}>Ficha do cliente</Botao>
-          {original.status === 'Concluída' && <Botao icone={<Printer size={18} />} onClick={() => abrir({ tipo: 'comprovante', osId: o.id })}>Imprimir / Gerar Comprovante</Botao>}
+          <Botao icone={<Printer size={18} />} onClick={() => abrir({ tipo: 'pdf', montar: (x) => comprovanteOS(x, o.id) })}>Imprimir / Gerar Comprovante (PDF)</Botao>
         </>
       ) : (
         <>
@@ -247,7 +248,7 @@ export function EditorOS({ id }: { id: string }) {
         <Confirmar titulo="Concluir esta OS?" rotulo="Sim, concluir"
           texto={<>As peças lançadas serão baixadas do estoque{ehRevisao ? ' e a próxima revisão será agendada automaticamente' : ''}. Depois de concluída, a OS não pode mais ser alterada.</>}
           onNao={() => setConfirma(null)}
-          onSim={() => { const r = acoes.concluirOS(o); setConfirma(null); if (r.ok) { fechar(); abrir({ tipo: 'comprovante', osId: o.id }); } }} />
+          onSim={() => { const r = acoes.concluirOS(o); setConfirma(null); if (r.ok) { fechar(); abrir({ tipo: 'pdf', montar: (x) => comprovanteOS(x, o.id) }); } }} />
       )}
       {confirma === 'cancelar' && (
         <Confirmar titulo="Cancelar esta OS?" perigo rotulo="Cancelar OS" texto="Nenhuma peça será baixada do estoque." onNao={() => setConfirma(null)}

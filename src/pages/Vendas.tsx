@@ -6,6 +6,8 @@ import { PAGAMENTOS, type Pagamento, type Venda } from '../types';
 import { Abas, Botao, Busca, Cabecalho, Campo, Cartao, Entrada, Lista, SeloMoto, Texto, Vazio, cx } from '../ui';
 import { fmtData, fmtMoeda, hoje, normaliza, somaDias, soDigitos } from '../utils';
 import { ClienteForm } from './Clientes';
+import { reciboVenda } from '../pdf/documentos';
+import { FileText } from 'lucide-react';
 
 const PASSOS = ['Unidade', 'Cliente', 'Itens', 'Pagamento'];
 
@@ -81,6 +83,7 @@ function NovaVenda({ onNova }: { onNova: () => void }) {
         </ul>
         <div className="mt-7 flex flex-wrap justify-center gap-2">
           <Botao variante="secundario" icone={<User size={18} />} onClick={() => abrir({ tipo: 'cliente', id: concluida.clienteId, aba: 'compras' })}>Ver ficha do cliente</Botao>
+          <Botao variante="escuro" icone={<FileText size={18} />} onClick={() => abrir({ tipo: 'pdf', montar: (x) => reciboVenda(x, concluida.id) })}>Comprovante em PDF</Botao>
           <Botao icone={<Plus size={18} />} onClick={onNova}>Nova venda</Botao>
         </div>
       </Cartao>
@@ -271,6 +274,7 @@ function Historico() {
           { rotulo: 'Pagamento', render: (v) => v.pagamento, esconderCel: true },
           { rotulo: 'Total', direita: true, render: (v) => <b>{fmtMoeda(v.total)}</b> },
         ]}
+        acoes={(v) => <Botao tamanho="sm" variante="secundario" icone={<FileText size={15} />} onClick={() => abrir({ tipo: 'pdf', montar: (x) => reciboVenda(x, v.id) })}>PDF</Botao>}
       />
     </Cartao>
   );

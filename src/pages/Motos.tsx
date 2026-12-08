@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Plus, ArrowLeftRight, Pencil, Bike, Battery, Gauge, Zap, User, Wrench, ShoppingCart, PackagePlus, CalendarClock } from 'lucide-react';
+import { Plus, ArrowLeftRight, Pencil, Bike, Battery, Gauge, Zap, User, Wrench, ShoppingCart, PackagePlus, CalendarClock, FileText, ShieldCheck } from 'lucide-react';
+import { fichaMoto, certificadoGarantia } from '../pdf/documentos';
 import { useConsultas, useStore } from '../store';
 import { useNav } from '../nav';
 import type { Moto, StatusMoto } from '../types';
@@ -126,6 +127,8 @@ export function FichaMoto({ id }: { id: string }) {
   return (
     <Modal titulo={`${m.modelo} · ${m.cor}`} subtitulo={`Série ${m.serie}`} largura="lg" onFechar={fechar}
       rodape={<>
+        <Botao variante="secundario" icone={<FileText size={16} />} onClick={() => abrir({ tipo: 'pdf', montar: (x) => fichaMoto(x, m.id) })}>Ficha em PDF</Botao>
+        {m.status === 'vendida' && <Botao variante="secundario" icone={<ShieldCheck size={16} />} onClick={() => abrir({ tipo: 'pdf', montar: (x) => certificadoGarantia(x, m.id) })}>Garantia</Botao>}
         {pode('cadastrarProduto') && <Botao variante="secundario" icone={<Pencil size={16} />} onClick={() => setEditar(true)}>Editar</Botao>}
         {pode('transferir') && podeMudar && m.status !== 'manutencao' && <Botao variante="secundario" icone={<ArrowLeftRight size={16} />} onClick={() => abrir({ tipo: 'transferencia', item: 'moto', motoId: m.id })}>Transferir</Botao>}
         {pode('vender') && m.status === 'disponivel' && <Botao icone={<ShoppingCart size={16} />} onClick={() => ir('vendas', `moto:${m.id}`)}>Vender esta moto</Botao>}

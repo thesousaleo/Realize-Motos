@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Plus, Pencil, Bike, Wrench, ShoppingCart, Phone, Mail, MapPin } from 'lucide-react';
+import { Plus, Pencil, Bike, Wrench, ShoppingCart, Phone, Mail, MapPin, FileText } from 'lucide-react';
 import { useConsultas, useStore } from '../store';
 import { useNav, useWhatsRevisao } from '../nav';
 import type { Cliente } from '../types';
+import { fichaCliente, historicoRevisoesCliente } from '../pdf/documentos';
 import { Abas, Botao, BotaoWhats, Busca, Cabecalho, Campo, Cartao, Entrada, Info2, Lista, Modal, Selecao, Selo, SeloOS, SeloRevisao, Texto, Vazio } from '../ui';
 import { fmtCPF, fmtData, fmtMoeda, fmtTel, garantiaAte, hoje, linkWhatsApp, normaliza, ordinal, situacaoRevisao, soDigitos, uid } from '../utils';
 
@@ -100,6 +101,8 @@ export function Cliente360({ id, abaInicial }: { id: string; abaInicial?: string
     <Modal titulo={c.nome} subtitulo={`Cliente desde ${fmtData(c.criadoEm)} · ${un(c.unidadeId)?.nome ?? ''}`} largura="xl" onFechar={fechar}
       rodape={<>
         <Botao variante="secundario" icone={<Pencil size={16} />} onClick={() => setEditar(true)}>Editar dados</Botao>
+        <Botao variante="secundario" icone={<FileText size={16} />} onClick={() => abrir({ tipo: 'pdf', montar: (x) => historicoRevisoesCliente(x, c.id) })}>Revisões em PDF</Botao>
+        <Botao variante="escuro" icone={<FileText size={16} />} onClick={() => abrir({ tipo: 'pdf', montar: (x) => fichaCliente(x, c.id) })}>Ficha em PDF</Botao>
         <BotaoWhats href={linkWhatsApp(c.telefone, `Olá ${c.nome.split(' ')[0]}, aqui é da Realize Motos!`)} rotulo="Conversar" />
       </>}>
       <div className="mb-4 grid grid-cols-3 gap-3">

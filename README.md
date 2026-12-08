@@ -61,6 +61,16 @@ Cada ação do `store` trabalha numa cópia do banco: ou aplica tudo, ou nada (c
 | Oficina (OS) | ✓ | ✓ | | ✓ |
 | Gerenciar unidades / restaurar dados | ✓ | | | |
 
+## Documentos em PDF
+
+Menu **Documentos (PDF)**, gerados no próprio navegador com `pdf-lib` (`src/pdf/`), com a identidade da marca:
+
+- **Fichas:** ficha do cliente, histórico de revisões do cliente, ficha da moto.
+- **Comprovantes:** comprovante de venda, ordem de serviço com checklist, certificado de garantia com calendário de revisões.
+- **Relatórios** (filtros de unidade e período): vendas, revisões (lista de contatos), estoque de motos, estoque de peças, lista de reposição, oficina, clientes, transferências.
+
+Os botões de PDF também aparecem na ficha do cliente, na ficha da moto, na OS e no histórico de vendas. Preço de custo e margem só saem para Diretoria e Gerente. `motor.ts` desenha o layout; `documentos.ts` descreve cada documento em blocos.
+
 ## Banco de dados (Supabase)
 
 `supabase/schema.sql` tem a estrutura completa:

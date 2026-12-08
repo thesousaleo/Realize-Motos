@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  LayoutDashboard, ShoppingCart, Bike, Package, Users, CalendarClock, Wrench, Store, Menu, X, RotateCcw, ShieldCheck, MapPin, LogOut, UserCog, Cloud, CloudOff, RefreshCw,
+  LayoutDashboard, ShoppingCart, Bike, Package, Users, CalendarClock, Wrench, Store, Menu, X, RotateCcw, ShieldCheck, MapPin, LogOut, UserCog, Cloud, CloudOff, RefreshCw, FileText,
 } from 'lucide-react';
 import { useStore, NOMES_PERFIL, type Acao } from './store';
 import { NavCtx, type ModalGlobal, type Rota } from './nav';
@@ -16,6 +16,8 @@ import Revisoes from './pages/Revisoes';
 import Oficina, { EditorOS, NovaOSForm, Comprovante } from './pages/Oficina';
 import Unidades, { NovaTransferenciaForm } from './pages/Unidades';
 import Usuarios from './pages/Usuarios';
+import Documentos from './pages/Documentos';
+import { PdfPronto } from './pdf/PdfPronto';
 import { MODO_ONLINE } from './online';
 
 const MENU: { id: Rota; rotulo: string; icone: typeof Bike; exige?: Acao }[] = [
@@ -27,6 +29,7 @@ const MENU: { id: Rota; rotulo: string; icone: typeof Bike; exige?: Acao }[] = [
   { id: 'revisoes', rotulo: 'Revisões', icone: CalendarClock },
   { id: 'oficina', rotulo: 'Oficina (OS)', icone: Wrench, exige: 'oficina' },
   { id: 'unidades', rotulo: 'Unidades e Transferências', icone: Store, exige: 'verUnidades' },
+  { id: 'documentos', rotulo: 'Documentos (PDF)', icone: FileText },
   ...(MODO_ONLINE ? [{ id: 'usuarios' as Rota, rotulo: 'Usuários', icone: UserCog, exige: 'gerirUnidades' as Acao }] : []),
 ];
 
@@ -85,7 +88,7 @@ export default function App({ onSair }: { onSair?: () => void }) {
 
   const atrasadas = db.revisoes.filter((r) => situacaoRevisao(r) === 'atrasada' && (unidade === 'todas' || r.unidadeId === unidade)).length;
 
-  const Pagina = { painel: Painel, vendas: Vendas, motos: Motos, pecas: Pecas, clientes: Clientes, revisoes: Revisoes, oficina: Oficina, unidades: Unidades, usuarios: Usuarios }[permitido ? rota : 'painel'];
+  const Pagina = { painel: Painel, vendas: Vendas, motos: Motos, pecas: Pecas, clientes: Clientes, revisoes: Revisoes, oficina: Oficina, unidades: Unidades, usuarios: Usuarios, documentos: Documentos }[permitido ? rota : 'painel'];
 
   const menu = (
     <nav className="flex flex-1 flex-col gap-1 px-3">
@@ -218,6 +221,7 @@ export default function App({ onSair }: { onSair?: () => void }) {
           case 'os': return <EditorOS key={k} id={m.id} />;
           case 'novaOS': return <NovaOSForm key={k} {...m} />;
           case 'comprovante': return <Comprovante key={k} osId={m.osId} />;
+          case 'pdf': return <PdfPronto key={k} montar={m.montar} />;
           case 'transferencia': return <NovaTransferenciaForm key={k} item={m.item} motoId={m.motoId} pecaId={m.pecaId} />;
         }
       })}
